@@ -1,1 +1,1 @@
-# BriefReady/static/templates
+# BriefReady
