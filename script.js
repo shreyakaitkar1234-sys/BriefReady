@@ -1,3 +1,113 @@
+// ===== BriefReady: run Gemini in the browser (GitHub Pages) =====
+const MODEL_NAME = "gemini-2.5-flash";
+const _origFetch = window.fetch.bind(window);
+
+window.fetch = async function (url, options) {
+  if (!String(url).includes("/api/analyze")) return _origFetch(url, options);
+
+  const reply = (obj, status = 200) =>
+    new Response(JSON.stringify(obj), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  let body = {};
+  try { body = JSON.parse(options.body); } catch (e) {}
+  const original = (body.project_request || "").trim();
+
+  if (original.length < 15) {
+    return reply({ error: "Please enter a project request containing at least 15 characters." }, 400);
+  }
+
+  let key = localStorage.getItem("GEMINI_API_KEY");
+  if (!key) {
+    key = window.prompt("Paste your Gemini API key (saved only in this browser):");
+    if (!key) return reply({ error: "Gemini API key is required." }, 400);
+    localStorage.setItem("GEMINI_API_KEY", key.trim());
+    key = key.trim();
+  }
+
+  const promptText = `
+You are BriefReady, an AI assistant that reviews project requests.
+
+Analyze the user's project request carefully.
+
+IMPORTANT RULES:
+1. Never invent requirements.
+2. Separate confirmed, unclear and missing information.
+3. Preserve the exact original phrases as evidence.
+4. Treat vague words such as modern, simple, quickly and user-friendly as unclear.
+5. Do not convert assumptions into confirmed requirements.
+6. Mark unknown details as "To be confirmed".
+7. Generate practical questions for the client.
+
+Return ONLY valid JSON using this exact structure:
+
+{
+  "summary": "Short project summary",
+  "confirmed": [
+    {"requirement": "Requirement", "evidence": "Exact original phrase"}
+  ],
+  "unclear": [
+    {"requirement": "Unclear detail", "evidence": "Exact original phrase", "reason": "Why clarification is needed"}
+  ],
+  "missing": [
+    {"requirement": "Missing information", "reason": "Why it is needed"}
+  ],
+  "vague_words": [
+    {"word": "Vague word", "evidence": "Original phrase", "clarification": "What should be specified"}
+  ],
+  "project_brief": {
+    "project_title": "Title or To be confirmed",
+    "objective": "Objective",
+    "scope": ["Confirmed scope items only"],
+    "timeline": "Confirmed timeline or To be confirmed",
+    "constraints": ["Confirmed constraints only"],
+    "acceptance_criteria": ["Confirmed criteria only"]
+  },
+  "deliverables": [
+    {"item": "Deliverable", "status": "Confirmed or To be confirmed"}
+  ],
+  "client_questions": [
+    {"question": "Question for the client", "priority": "High, Medium or Low"}
+  ]
+}
+
+If a category has no findings, return an empty array.
+
+USER PROJECT REQUEST:
+${original}
+`;
+
+  try {
+    const res = await _origFetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent?key=${key}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: { responseMimeType: "application/json" },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      if (res.status === 400 || res.status === 403) localStorage.removeItem("GEMINI_API_KEY");
+      return reply({ error: "Gemini request failed. Check your API key and try again." }, 500);
+    }
+
+    const data = await res.json();
+    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const cleaned = raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi, "");
+    const analysis = JSON.parse(cleaned);
+
+    return reply({ original_request: original, analysis });
+  } catch (err) {
+    return reply({ error: "The AI returned an invalid result. Please try again." }, 502);
+  }
+};
+// ===== end of Gemini block =====
 const lines = [
     { id: "brand", text: "BriefReady" },
     { id: "tagline", text: "AI Project Intelligence" }
