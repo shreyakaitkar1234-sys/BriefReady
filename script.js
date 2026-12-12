@@ -19,7 +19,7 @@ window.fetch = async function (url, options) {
     return reply({ error: "Please enter a project request containing at least 15 characters." }, 400);
   }
 
-  const key="YOUR KEY HERE";
+  const key="";
 
   const promptText = `
 You are BriefReady, an AI assistant that reviews project requests.
